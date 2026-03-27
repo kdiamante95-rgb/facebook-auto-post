@@ -1,0 +1,15 @@
+[Unit]
+Description=Facebook app Flask service
+After=network.target
+
+[Service]
+User=facebook
+Group=facebook
+WorkingDirectory=/opt/facebook-app
+EnvironmentFile=/opt/facebook-app/.env
+ExecStart=/opt/facebook-app/.venv/bin/gunicorn --bind 127.0.0.1:8082 --workers 1 --timeout 120 wsgi:application
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

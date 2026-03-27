@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <title>Gestione Post Facebook</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <style>
+    .list-group-item[draggable="true"] { cursor: grab; }
+    .list-group-item.dragging { opacity: 0.5; }
+    #preview img { max-height: 320px; object-fit: contain; }
+    #post-list { display: block !important; visibility: visible !important; min-height: 100px; }
+    .drop-zone { border: 2px dashed #0d6efd !important; background-color: rgba(13, 110, 253, 0.1) !important; }
+    .alert { position: fixed; top: 20px; right: 20px; z-index: 1050; width: 300px; }
+    .published-item { background-color: rgba(25, 135, 84, 0.1); }
+  </style>
+</head>
+<body class="p-4">
+  <div class="container mb-4">
+    <div class="card">
+      <div class="card-body">
+        <h4 class="mb-3">Impostazioni Pubblicazione</h4>
+        <div class="row g-2 align-items-center">
+          <div class="col-auto form-check form-switch">
+            <input class="form-check-input" type="checkbox" id="auto-switch" {% if auto_enabled %}checked{% endif %}>
+            <label class="form-check-label ms-2" for="auto-switch">Pubblica automaticamente all'ora</label>
+          </div>
+          <div class="col-auto">
+            <input type="time" id="publish-time" class="form-control" value="{{ publish_time }}" {% if not auto_enabled %}disabled{% endif %}>
+          </div>
+          <div class="col-auto">
+            <button class="btn btn-primary" id="save-settings">Salva impostazioni</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="d-flex justify-content-between align-items-center mb-3">
+    <h2>Post attivi</h2>
+    <div class="d-flex gap-2">
+      <a href="/refresh" class="btn btn-warning">Aggiorna cache</a>
+      <button class="btn btn-info" onclick="shufflePosts()">Mischia attivi</button>
+    </div>
+  </div>
+
+  <div id="post-list" class="list-group mb-4">
+    {% for post in posts if post['Stato'] == 'ATTIVO' %}
+      <div class="list-group-item d-flex justify-content-between align-items-start" draggable="true" data-id="{{ post['ID'] }}">
+        <div style="cursor:pointer; max-width: 70%;" onclick="selectPost({{ post['ID'] }})">
+          <div><strong>ID {{ post['ID'] }}</strong></div>
+          <div class="text-muted">{{ post['Testo del Post'][:140] }}...</div>
+        </div>
+        <div class="d-flex gap-2">
+          <button class="btn btn-success btn-sm" onclick="publish({{ post['ID'] }})">Pubblica</button>
+          <button class="btn btn-secondary btn-sm" onclick="shuffleTags({{ post['ID'] }})">Mischia hashtag</button>
+        </div>
+      </div>
+    {% endfor %}
+  </div>
+
+  <h2>Post pubblicati</h2>
+  <div class="list-group mb-4">
+    {% for post in posts if post['Stato'] == 'CONDIVISO' %}
+      <div class="list-group-item published-item d-flex justify-content-between align-items-start">
+        <div style="cursor:pointer; max-width: 70%;" onclick="selectPost({{ post['ID'] }})">
+          <div><strong>ID {{ post['ID'] }}</strong></div>
+          <div class="text-muted">{{ post['Testo del Post'][:140] }}...</div>
+        </div>
+        <div class="d-flex gap-2">
+          <button class="btn btn-success btn-sm" onclick="publish({{ post['ID'] }})">Ripubblica</button>
+          <button class="btn btn-secondary btn-sm" onclick="shuffleTags({{ post['ID'] }})">Mischia hashtag</button>
+        </div>
+      </div>
+    {% endfor %}
+  </div>
+
+  <hr>
+
+  <h3>Aggiungi nuovo post</h3>
+  <form action="/add" method="post" class="mb-5">
+    <textarea name="text" class="form-control mb-2" placeholder="Testo del post" rows="5" required></textarea>
+    <input name="image" class="form-control mb-2" placeholder="URL immagine (opzionale)">
+    <button class="btn btn-primary">Aggiungi</button>
+  </form>
+
+  <div id="preview" class="card p-3" style="display:none;">
+    <h4 class="mb-3">Anteprima Post Selezionato</h4>
+    <p id="preview-text" class="mb-3" style="white-space:pre-wrap;"></p>
+    <img id="preview-image" class="img-fluid mb-3" alt="">
+    <div class="d-flex gap-2">
+      <button class="btn btn-success" id="preview-publish">Pubblica</button>
+      <button class="btn btn-secondary" id="preview-shuffle">Mischia hashtag</button>
+      <button class="btn btn-outline-danger" onclick="closePreview()">Chiudi</button>
+    </div>
+  </div>
+
+  <script src="/static/main.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script>
+    async function shufflePosts() {
+      try {
+        const res = await fetch('/shuffle-posts', { method: 'POST' });
+        if (res.ok) {
+          location.reload();
+        } else {
+          const err = await res.json();
+          alert('Errore shuffle post: ' + (err.error || 'Sconosciuto'));
+        }
+      } catch (e) {
+        alert('Errore rete: ' + e.message);
+      }
+    }
+
+    (function () {
+      const sw = document.getElementById('auto-switch');
+      const ti = document.getElementById('publish-time');
+      if (sw) {
+        sw.addEventListener('change', () => {
+          if (ti) ti.disabled = !sw.checked;
+        });
+      }
+
+      const btn = document.getElementById('save-settings');
+      if (btn) {
+        btn.addEventListener('click', async () => {
+          const auto = sw && sw.checked ? '1' : '0';
+          const ora = ti && !ti.disabled && ti.value ? ti.value : '';
+          try {
+            const res = await fetch('/set-orario', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+              body: new URLSearchParams({ auto, ora }).toString()
+            });
+            const data = await res.json().catch(() => ({}));
+            if (res.ok && data.ok) {
+              alert('Impostazioni salvate');
+              location.reload();
+            } else {
+              alert('Errore salvataggio: ' + (data.error || res.status));
+            }
+          } catch (e) {
+            alert('Errore rete: ' + e.message);
+          }
+        });
+      }
+    })();
+  </script>
+</body>
+</html>
